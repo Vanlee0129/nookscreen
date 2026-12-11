@@ -148,6 +148,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
      */
     private val brightnessSteps = Channel<Int>(Channel.CONFLATED)
 
+    /** Pending non-XGIMI brightness step directions (+1 / -1), executed off the main thread. */
+    private val panelBrightnessSteps = Channel<Int>(Channel.UNLIMITED)
+
     /** XGIMI's light engine steps its own levels; every other TV steps the panel in percent. */
     private val xgimiBrightness by lazy { SystemProbe.hasXgimiBrightness }
 
@@ -170,6 +173,15 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
      * (MiTV-MFTR0, Android 14).
      */
     var homeBounce by mutableStateOf(false)
+
+    /**
+     * The screen is off with Home still resumed: some firmwares go to standby without pausing the
+     * activity. The wallpaper's film stops then, as it would in an app: a film without sound keeps
+     * time by elapsedRealtime, which counts the sleep, and after a night in standby it woke 15.9 h
+     * into a video of a few minutes and every frame was dropped as late (Hisense VIDAA_TV T963D4,
+     * Android 11, issue #1789, the reporter's log).
+     */
+    var screenOff by mutableStateOf(false)
 
     /** In front for the wallpaper's film: resumed, or only bouncing off Home (homeBounce). */
     val filmFront: Boolean get() = resumed || homeBounce
@@ -213,6 +225,14 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         // and doing the HAL call on the key's own thread left the row lagging behind the picture.
         viewModelScope.launch(Dispatchers.Default) {
             for (level in brightnessSteps) SystemProbe.setXgimiBrightnessLevel(level)
+        }
+        viewModelScope.launch(Dispatchers.Default) {
+            for (dir in panelBrightnessSteps) {
+                val updated = Brightness.adjust(context, dir)
+                withContext(Dispatchers.Main) {
+                    if (updated != null) brightness = updated
+                }
+            }
         }
         // A tile picture set or removed from the phone page.
         CustomIcons.onChange(customIconsChanged)
@@ -713,14 +733,18 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             val ctx = context
             // Brightness off the main thread too: on MiTV without picture_backlight its first read
             // probes the panel over binder (MitvPanel.usable).
-            val (n, v, s) = withContext(Dispatchers.Default) {
-                Triple(SystemProbe.network(ctx), SystemProbe.volume(ctx), if (refreshInputs) SystemProbe.sources(ctx) else null)
+            val s = withContext(Dispatchers.Default) {
+                if (refreshInputs) SystemProbe.sources(ctx) else null
             }
             // Home status before the brightness, apart from it: a brightness read that waits on a
             // vendor binder must not keep the panel saying "not the default home" (issue #892).
             homeStatus = withContext(Dispatchers.Default) { SystemProbe.homeStatus(ctx) }
             val level = withContext(Dispatchers.Default) { Brightness.level(ctx) }
-            network = n; volume = v
+            // The network and the volume read now, not before the reads above: a change they
+            // announce while those reads ran set the newer state (refreshNetwork, refreshVolume),
+            // and the older one read before them came in after it.
+            network = SystemProbe.network(ctx)
+            volume = SystemProbe.volume(ctx)
             if (s != null && sourceQuery == sourceGeneration) applySources(s)
             brightness = level
         }
@@ -760,7 +784,19 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * What Control Center shows that changes while it is open with nothing to tell us: whether Home
+     * Guard is bound (it binds a few seconds after Aerial starts, and the panel kept showing "not the
+     * default home screen" until it was opened again) and the brightness, if something else sets it.
+     * The network has a callback of its own, and the input list is not rebuilt here. Assigning equal
+     * values redraws nothing.
+     *
+     * The volume too, though it has broadcasts: one missed or overtaken left the row wrong until a
+     * volume key, and opening Control Center again did not mend it (issue #1530: muted shown on a
+     * Sony whose music had been unmuted for minutes). Three binder reads, so on the main thread.
+     */
     fun refreshPanel() {
+        volume = SystemProbe.volume(context)
         viewModelScope.launch {
             val ctx = context
             homeStatus = withContext(Dispatchers.Default) { SystemProbe.homeStatus(ctx) }
@@ -824,7 +860,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             brightnessSteps.trySend(Math.round(next * SystemProbe.xgimiBrightnessMax))
             return
         }
-        brightness = Brightness.adjust(context, direction)
+        brightnessActedAt = SystemClock.elapsedRealtime()
+        panelBrightnessSteps.trySend(direction)
     }
 
     fun toggleMute() {

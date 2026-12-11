@@ -15,7 +15,7 @@
   <img src="docs/screenshots/sanrio-home.jpg" width="960" alt="NookScreen on a Xiaomi TV with the Sanrio Strawberry Picnic wallpaper and themed tiles">
 </div>
 
-**v0.0.10** improves remote focus and screen reader support, adds searchable theme artwork to the phone setup page, and fixes a Home screen freeze with video wallpapers on some TVs. [Release notes](https://github.com/Vanlee0129/nookscreen/releases/tag/v0.0.10)
+**v0.0.11** adds Hisense VIDAA panel backlight and Philips/Tencent HiSilicon HDMI switching, direct HTTPS playback for built-in aerials on Android 5/6, lower Home memory usage, and tighter Home Guard and LAN setup security. [Release notes](https://github.com/Vanlee0129/nookscreen/releases/tag/v0.0.11)
 
 ## What you can do
 

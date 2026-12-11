@@ -135,7 +135,9 @@ class ConfigReceiver : BroadcastReceiver() {
         //                                 the last two apply the next time Home starts)
         if (intent.hasExtra("diag")) DiagLog.setEnabled(context, intent.getBooleanExtra("diag", false))
         // ... --ez saver_fade_offscreen true   (issue #654, see DiagLog.saverFadeOffscreen)
-        for (key in listOf("mode_switch", "soft_layer", "saver_fade_offscreen")) {
+        // ... --ez hw_bitmaps false            (issue #1958, see DiagLog.hardwareBitmaps)
+        for (key in listOf("mode_switch", "soft_layer", "hw_bitmaps", "saver_fade_offscreen")) {
+            if (intent.extras?.get(key) is String) continue
             if (intent.hasExtra(key)) DiagLog.setOption(context, key, intent.getBooleanExtra(key, false))
         }
         // ... --ez uhd_canvas true|false / --es uhd_canvas auto   (Home at the panel's resolution,
@@ -205,7 +207,10 @@ class ConfigReceiver : BroadcastReceiver() {
             edit.commit()
             HomeGuardService.refreshCecHome()
         }
+        val forgot = intent.getBooleanExtra("forget_input_crash", false) && HomeGuardService.forgetMotionCrash(context)
         GuardSetup.ensureEnabled(context)
-        resultData = "keep_adb=${GuardSetup.keepAdb(context)} guard_off_in_standby=${GuardSetup.offInStandby(context)}"
+        resultData = "keep_adb=${GuardSetup.keepAdb(context)} guard_off_in_standby=${GuardSetup.offInStandby(context)}" +
+            (GuardSetup.keepAdbEnded(context)?.let { " keep_adb_ended=($it)" } ?: "") +
+            (if (intent.hasExtra("forget_input_crash")) " forget_input_crash=$forgot" else "")
     }
 }

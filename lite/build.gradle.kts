@@ -19,8 +19,8 @@ android {
         // Android 4.0.
         minSdk = 14
         targetSdk = 34
-        versionCode = 30
-        versionName = "1.28"
+        versionCode = 51
+        versionName = "1.49"
     }
 
     // Signed with the same key as Aerial (see app/build.gradle.kts and docs/HANDOFF.md).
@@ -56,6 +56,7 @@ android {
     lint {
         // Old firmwares are the whole point; NewApi still guards every call above Android 4.0.
         disable += setOf("OldTargetApi", "ExpiredTargetSdkVersion")
+        fatal += "NewApi"
     }
     packaging {
         resources.excludes += setOf("/META-INF/**", "kotlin/**", "DebugProbesKt.bin", "kotlin-tooling-metadata.json")
@@ -70,27 +71,29 @@ kotlin {
 // catalog, the Inter font and the Chinese city list (assets), the glyphs' path data, the hand-made
 // tile recipes and the city lookup (sources, moved into Lite's package).
 val copyAerials by tasks.registering(Copy::class) {
-    from(rootProject.file("app/src/main/assets/aerials.json"))
-    from(rootProject.file("app/src/main/res/font/inter.ttf"))
-    from(rootProject.file("app/src/main/assets/cities-cn.tsv"))
+    from(rootProject.file("core/src/main/assets/aerials.json"))
+    from(rootProject.file("core/src/main/res/font/inter.ttf"))
+    from(rootProject.file("core/src/main/assets/cities-cn.tsv"))
     // Per-model corrections, read by DeviceProfile (MitvPanel and Brightness ask it).
-    from(rootProject.file("app/src/main/assets/devices.json"))
+    from(rootProject.file("core/src/main/assets/devices.json"))
     // The phone page, the full app's own.
-    from(rootProject.file("app/src/main/assets/web")) { into("web") }
+    from(rootProject.file("core/src/main/assets/web")) { into("web") }
     into(layout.projectDirectory.dir("lite-assets"))
 }
 val sharedSources = layout.buildDirectory.dir("generated/shared")
 val copySources by tasks.registering(Copy::class) {
-    from(rootProject.file("app/src/main/java/app/orchard/tv/ui/theme/GlyphPaths.kt"))
-    from(rootProject.file("app/src/main/java/app/orchard/tv/apps/TileRecipes.kt"))
-    from(rootProject.file("app/src/main/java/app/orchard/tv/weather/Cities.kt"))
-    from(rootProject.file("app/src/main/java/app/orchard/tv/apps/LayoutStore.kt"))
-    from(rootProject.file("app/src/main/java/app/orchard/tv/apps/AppNames.kt"))
-    from(rootProject.file("app/src/main/java/app/orchard/tv/apps/CustomIcons.kt"))
-    from(rootProject.file("app/src/main/java/app/orchard/tv/wallpaper/ScreensaverVideos.kt"))
-    from(rootProject.file("app/src/main/java/app/orchard/tv/system/MitvPanel.kt"))
-    from(rootProject.file("app/src/main/java/app/orchard/tv/system/DeviceProfile.kt"))
-    from(rootProject.file("app/src/main/java/app/orchard/tv/system/OutputDevice.kt"))
+    from(rootProject.file("core/src/main/java/app/orchard/tv/ui/theme/GlyphPaths.kt"))
+    from(rootProject.file("core/src/main/java/app/orchard/tv/apps/TileRecipes.kt"))
+    from(rootProject.file("core/src/main/java/app/orchard/tv/weather/Cities.kt"))
+    from(rootProject.file("core/src/main/java/app/orchard/tv/apps/LayoutStore.kt"))
+    from(rootProject.file("core/src/main/java/app/orchard/tv/apps/AppNames.kt"))
+    from(rootProject.file("core/src/main/java/app/orchard/tv/apps/CustomIcons.kt"))
+    from(rootProject.file("core/src/main/java/app/orchard/tv/wallpaper/ScreensaverVideos.kt"))
+    from(rootProject.file("core/src/main/java/app/orchard/tv/system/MitvPanel.kt"))
+    from(rootProject.file("core/src/main/java/app/orchard/tv/system/JamdeoBinder.kt"))
+    from(rootProject.file("core/src/main/java/app/orchard/tv/system/VidaaBacklight.kt"))
+    from(rootProject.file("core/src/main/java/app/orchard/tv/system/DeviceProfile.kt"))
+    from(rootProject.file("core/src/main/java/app/orchard/tv/system/OutputDevice.kt"))
     into(sharedSources.map { it.dir("app/orchard/tv/lite") })
     // Into Lite's package; Compose's state and AndroidX's prefs.edit {} come from Lite's Shims.kt.
     filter { line ->
@@ -106,7 +109,7 @@ android.sourceSets["main"].java.srcDir(sharedSources)
 // The full app's wording in all five languages, so menus and Control Center say the same thing.
 val sharedRes = layout.buildDirectory.dir("generated/sharedRes")
 val copyStrings by tasks.registering(Copy::class) {
-    from(rootProject.file("app/src/main/res")) {
+    from(rootProject.file("core/src/main/res")) {
         include("values*/strings.xml")
         rename("strings.xml", "app_strings.xml")
     }

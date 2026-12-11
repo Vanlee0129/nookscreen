@@ -1,10 +1,12 @@
 package app.orchard.tv.lite
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Calendar
+import java.util.Locale
 import java.util.TimeZone
 
 /** The full app's KidsTimeTest, on Lite's Calendar version of the same rules. */
@@ -46,5 +48,30 @@ class KidsTimeTest {
         assertNull(KidsTime.lock(KidsRules(weekdayMinutes = 60), allowed, monday, zone))
         assertEquals(15 * min, KidsTime.untilLockMs(KidsRules(weekdayMinutes = 60), allowed, monday, zone))
         assertEquals("2026-11-02", KidsTime.dayOf(monday, zone))
+    }
+
+    @Test
+    fun dayKeyIgnoresTheLocaleDigits() {
+        val before = Locale.getDefault()
+        try {
+            // Arabic writes %d with its own digits; the stored day must still compare as a date.
+            Locale.setDefault(Locale.forLanguageTag("ar-EG"))
+            assertEquals("2026-11-02", KidsTime.dayOf(monday, zone))
+        } finally {
+            Locale.setDefault(before)
+        }
+        // A day already stored in those digits by an older build still rolls over.
+        assertTrue(KidsTime.isNewDay("٢٠٢٦-١١-٠٢", "2026-11-03"))
+        assertFalse(KidsTime.isNewDay("٢٠٢٦-١١-٠٢", "2026-11-01"))
+    }
+
+    @Test
+    fun breakDueWhenAllowanceEndsIsWarned() {
+        val rules = KidsRules(breakEvery = 15)
+        assertEquals(5 * min, KidsTime.untilLockMs(rules, KidsUsage(continuousMs = 25 * min, allowUntil = monday + 5 * min), monday, zone))
+        assertNull(KidsTime.untilLockMs(rules, KidsUsage(continuousMs = 5 * min, allowUntil = monday + 5 * min), monday, zone))
+        // Allowed for the rest of the day: the day's watching starts over at midnight, no break.
+        val midnight = at(2026, 11, 3, 0)
+        assertNull(KidsTime.untilLockMs(rules, KidsUsage(continuousMs = 60 * min, allowUntil = midnight), midnight - 3 * min, zone))
     }
 }

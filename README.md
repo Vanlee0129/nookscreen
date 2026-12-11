@@ -16,7 +16,7 @@
   <img src="docs/screenshots/sanrio-home.jpg" width="960" alt="小米电视上的栖屏首页，展示三丽鸥草莓野餐壁纸和主题磁贴">
 </div>
 
-**v0.0.10** 改进了遥控器焦点和屏幕阅读器支持，加入手机端主题图标搜索，并修复部分电视上动态壁纸卡住首页的问题。 [查看更新说明](https://github.com/Vanlee0129/nookscreen/releases/tag/v0.0.10)
+**v0.0.11** 新增海信 VIDAA 面板背光与飞利浦/腾讯 HiSilicon 信号源直切，支持 Android 5/6 直接以 HTTPS 播放内置航拍视频并降低首页内存占用，同时改进桌面守护与局域网配置安全。 [查看更新说明](https://github.com/Vanlee0129/nookscreen/releases/tag/v0.0.11)
 
 ## 电视首页能做什么
 

@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ShaderBrush
+import app.orchard.tv.ui.components.frozenDisplay
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.asImageBitmap
@@ -678,7 +679,7 @@ private fun tileFace(back: ImageBitmap, w: Int, h: Int, radius: Float, rimWidth:
         drawBitmap(tileRim(w, h, radius, rimWidth, RIM_AT_REST).asAndroidBitmap(), 0f, 0f, null)
     }
     if (src !== original) src.recycle()
-    return bitmap.frozen().asImageBitmap()
+    return bitmap.frozenDisplay().asImageBitmap()
 }
 
 /** The tile's rim: a hairline just inside its continuous outline, white at [alpha] on clear. */
@@ -709,7 +710,7 @@ private fun tileShadow(w: Int, h: Int, corner: Float, blur: Float): TileShadow =
             },
         )
     }
-    TileShadow(bitmap.frozen().asImageBitmap(), ext)
+    TileShadow(bitmap.frozenDisplay().asImageBitmap(), ext)
 }
 
 /** The high-contrast frame at its full gap; [ext] px of the picture lie outside the tile on each side. */
@@ -743,5 +744,5 @@ private fun ringFrame(w: Int, h: Int, corner: Float, gap: Float, width: Float, d
         })
         // A thin inner line of light, the glass's thickness.
         canvas.drawPath(around(out - width / 2 - 0.75f * dp), line(dp, Color.White.copy(alpha = 0.35f)))
-        RingFrame(bitmap.frozen().asImageBitmap(), ext)
+        RingFrame(bitmap.frozenDisplay().asImageBitmap(), ext)
     }

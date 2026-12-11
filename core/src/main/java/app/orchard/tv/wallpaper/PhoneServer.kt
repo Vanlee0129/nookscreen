@@ -74,6 +74,9 @@ class PhoneServer private constructor(private val context: Context, private val 
         if (!uri.startsWith(prefix)) return text(Response.Status.NOT_FOUND, "Not found")
         val path = uri.removePrefix(prefix).ifEmpty { "/" }
         return runCatching {
+            if (session.method == Method.POST && badOrigin(session)) {
+                return text(Response.Status.FORBIDDEN, "Forbidden")
+            }
             // In Kids and Elders mode the page changes nothing without the parental PIN: anyone on
             // the network with the address (a child with a phone) could otherwise undo the mode.
             // The page sends it with each change once it is entered (header X-Aerial-Pin).
@@ -153,8 +156,8 @@ class PhoneServer private constructor(private val context: Context, private val 
                     if (removed) onMain { Wallpapers.videosChanged() }
                     json(state().put("removed", removed))
                 }
-                path.startsWith("/tile/") -> tile(java.net.URLDecoder.decode(path.removePrefix("/tile/"), "UTF-8"), own = session.parameters["art"]?.firstOrNull() == "own")
-                path.startsWith("/library/") -> libraryPicture(java.net.URLDecoder.decode(path.removePrefix("/library/"), "UTF-8"), session.parameters["c"]?.firstOrNull())
+                path.startsWith("/tile/") -> tile(path.removePrefix("/tile/"), own = session.parameters["art"]?.firstOrNull() == "own")
+                path.startsWith("/library/") -> libraryPicture(path.removePrefix("/library/"), session.parameters["c"]?.firstOrNull())
                 session.method == Method.GET && path == "/api/theme-icons" -> themeIcons()
                 session.method == Method.GET && path == "/theme-icon" -> themeIconThumbnail(
                     session.parameters.mapValues { it.value.firstOrNull().orEmpty() },
@@ -165,7 +168,7 @@ class PhoneServer private constructor(private val context: Context, private val 
                     val f = form(session)
                     val source = AppCatalog.pinnedSources.firstOrNull { it.key == f["app"] }?.source
                     // On the main thread before answering, so the state sent back has the new name.
-                    if (source != null) runBlocking(Dispatchers.Main) { SourceLooks.rename(source.id, f["name"]) }
+                    if (source != null) onMain { SourceLooks.rename(source.id, f["name"]) }
                     json(state())
                 }
                 session.method == Method.POST && path == "/api/app/name" -> {
@@ -174,8 +177,8 @@ class PhoneServer private constructor(private val context: Context, private val 
                     val source = AppCatalog.pinnedSources.firstOrNull { it.key == key }?.source
                     // On the main thread before answering, so the state sent back has the new name.
                     val saved = when {
-                        source != null -> { runBlocking(Dispatchers.Main) { SourceLooks.rename(source.id, f["name"]) }; true }
-                        AppCatalog.loaded.any { it.key == key } -> { runBlocking(Dispatchers.Main) { AppNames.rename(key, f["name"]) }; true }
+                        source != null -> { onMain { SourceLooks.rename(source.id, f["name"]) }; true }
+                        AppCatalog.loaded.any { it.key == key } -> { onMain { AppNames.rename(key, f["name"]) }; true }
                         else -> false
                     }
                     json(state().put("saved", saved))
@@ -185,7 +188,7 @@ class PhoneServer private constructor(private val context: Context, private val 
                     val f = form(session)
                     val source = AppCatalog.pinnedSources.firstOrNull { it.key == f["app"] }?.source
                     // As from the tile's menu: a device names the tile after it, "" goes back to the plain input.
-                    if (source != null) runBlocking(Dispatchers.Main) { SourceLooks.chooseDevice(source.id, SourceDevice.of(f["device"])) }
+                    if (source != null) onMain { SourceLooks.chooseDevice(source.id, SourceDevice.of(f["device"])) }
                     json(state().put("saved", source != null))
                 }
                 session.method == Method.POST && path == "/api/source/pin" -> {
@@ -193,7 +196,7 @@ class PhoneServer private constructor(private val context: Context, private val 
                     val id = f["id"].orEmpty()
                     val pin = AppCatalog.pinSource
                     val known = AppCatalog.sources.any { it.id == id }
-                    if (known && pin != null) runBlocking(Dispatchers.Main) { pin(id, f["pinned"] == "1") }
+                    if (known && pin != null) onMain { pin(id, f["pinned"] == "1") }
                     json(state().put("saved", known && pin != null))
                 }
                 session.method == Method.POST && path == "/api/folder/name" -> {
@@ -203,7 +206,7 @@ class PhoneServer private constructor(private val context: Context, private val 
                     val rename = AppCatalog.renameFolder
                     val known = AppCatalog.folders.any { it.folder?.id == id }
                     // On the main thread before answering, so the state sent back has the new name.
-                    if (known && name.isNotEmpty() && rename != null) runBlocking(Dispatchers.Main) { rename(id, name) }
+                    if (known && name.isNotEmpty() && rename != null) onMain { rename(id, name) }
                     json(state().put("saved", known && name.isNotEmpty() && rename != null))
                 }
                 session.method == Method.POST && path == "/api/icon/pick" -> {
@@ -224,7 +227,7 @@ class PhoneServer private constructor(private val context: Context, private val 
                         // Kept even for the library, which most apps use anyway: a firmware app
                         // drawn as Aerial's own tile takes it only when picked.
                         IconLibrary.choose(pkg, pick, choice)
-                        runBlocking(Dispatchers.Main) { CustomIcons.changed(); IconLibrary.changed() }
+                        onMain { CustomIcons.changed(); IconLibrary.changed() }
                     }
                     json(state().put("saved", ok))
                 }
@@ -238,7 +241,7 @@ class PhoneServer private constructor(private val context: Context, private val 
                 }
                 session.method == Method.POST && path == "/api/weather/city" -> {
                     val name = form(session)["name"].orEmpty()
-                    val found = name.isNotBlank() && runBlocking(Dispatchers.Main) { Weather.choose(name) }
+                    val found = name.isNotBlank() && onMain { Weather.choose(name) }
                     json(state().put("found", found))
                 }
                 session.method == Method.POST && path == "/api/weather/auto" -> {
@@ -277,7 +280,7 @@ class PhoneServer private constructor(private val context: Context, private val 
         val saved = when (form["action"]) {
             "download" -> return pluginResponse(ThemeReleases.catalog.value.firstOrNull { it.id == id }
                 ?.install(context) ?: PluginResult.Unavailable)
-            "apply" -> runBlocking(Dispatchers.Main) { applyThemePlugin?.invoke(id) == true }
+            "apply" -> onMain { applyThemePlugin?.invoke(id) == true }
             "enable" -> store.setEnabled(id, true)
             "disable" -> store.setEnabled(id, false)
             "remove" -> store.remove(id)
@@ -287,7 +290,7 @@ class PhoneServer private constructor(private val context: Context, private val 
     }
 
     private fun page(): String = context.assets.open("web/index.html").bufferedReader().use { it.readText() }
-        .replace("{{DEVICE}}", Build.MODEL.replace("_", " "))
+        .replace("{{DEVICE}}", escapeHtml(Build.MODEL.replace("_", " ")))
 
     private fun state(): JSONObject {
         val list = JSONArray()
@@ -412,7 +415,7 @@ class PhoneServer private constructor(private val context: Context, private val 
             "ungroup" -> if (folder in AppCatalog.folderApps) ({ ops.ungroup(folder) }) else null
             else -> null
         }
-        if (step != null) runBlocking(Dispatchers.Main) { step() }
+        if (step != null) onMain { step() }
         return json(state().put("saved", step != null))
     }
 
@@ -550,7 +553,11 @@ class PhoneServer private constructor(private val context: Context, private val 
         files.values.forEach { path ->
             val f = File(path)
             if (f.exists() && f.length() > 0) {
-                val id = f.inputStream().use { input -> runBlocking(Dispatchers.Main) { Wallpapers.addPhoto(input) } }
+                val id = f.inputStream().use { input ->
+                    runBlocking(Dispatchers.Main) {
+                        kotlinx.coroutines.withTimeout(30_000L) { Wallpapers.addPhoto(input) }
+                    }
+                }
                 if (id != null) added++
             }
         }
@@ -572,21 +579,31 @@ class PhoneServer private constructor(private val context: Context, private val 
     }
 
     // NanoHTTPD writes the whole body to the cache before we see it; keep a stray or hostile
-    // upload from filling the TV's storage (#57).
-    private fun tooLarge(session: IHTTPSession): Boolean =
-        (session.headers["content-length"]?.toLongOrNull() ?: 0L) > MAX_UPLOAD
+    // upload from filling the TV's storage (#57). Chunked or missing Content-Length is rejected.
+    private fun tooLarge(session: IHTTPSession, limit: Long = MAX_UPLOAD): Boolean =
+        isBodyTooLarge(session.headers, limit)
+
+    private fun badOrigin(session: IHTTPSession): Boolean {
+        val origin = session.headers["origin"]?.takeIf { it.isNotBlank() } ?: return false
+        val host = session.headers["host"]?.takeIf { it.isNotBlank() } ?: return true
+        return !sameOriginHost(origin, host)
+    }
 
     private fun form(session: IHTTPSession): Map<String, String> {
+        if (tooLarge(session, MAX_FORM_BODY)) error("form body too large")
         session.parseBody(HashMap())
         return session.parameters.mapValues { it.value.firstOrNull().orEmpty() }
     }
 
-    private fun onMain(block: () -> Unit) = runBlocking(Dispatchers.Main) { block() }
+    private fun <T> onMain(block: suspend () -> T): T = runBlocking(Dispatchers.Main) {
+        kotlinx.coroutines.withTimeout(MAIN_TIMEOUT_MS) { block() }
+    }
 
     /**
      * The parental PIN, from the phone. Five wrong in a row and none is taken for a minute, so that
      * the 10 000 four-digit PINs cannot be tried from a phone in a few minutes.
      */
+    @Synchronized
     private fun pinOk(pin: String?): Boolean {
         val now = SystemClock.elapsedRealtime()
         if (pin.isNullOrEmpty() || now < pinRestUntil) return false
@@ -594,8 +611,8 @@ class PhoneServer private constructor(private val context: Context, private val 
         if (++pinMisses >= 5) { pinMisses = 0; pinRestUntil = now + 60_000L }
         return false
     }
-    @Volatile private var pinMisses = 0
-    @Volatile private var pinRestUntil = 0L
+    private var pinMisses = 0
+    private var pinRestUntil = 0L
 
     /** Kids and Elders mode as the page shows it: on or not, the day's time, a lock. */
     private fun kidsState(): JSONObject {
@@ -693,14 +710,51 @@ class PhoneServer private constructor(private val context: Context, private val 
         private const val TAG = "AerialPhone"
         /** Enough for a batch of phone photos at full size. */
         private const val MAX_UPLOAD = 200L * 1024 * 1024
+        private const val MAX_FORM_BODY = 64L * 1024
+        private const val MAIN_TIMEOUT_MS = 15_000L
         /** As for an input's name: Home's caption has room for about this much. */
         private const val FOLDER_NAME_MAX = 24
+
+        internal fun isBodyTooLarge(headers: Map<String, String>, limit: Long = MAX_UPLOAD): Boolean {
+            val te = headers["transfer-encoding"].orEmpty()
+            if (te.contains("chunked", ignoreCase = true)) return true
+            val raw = headers["content-length"] ?: return false
+            val len = raw.trim().toLongOrNull() ?: return true
+            return len < 0L || len > limit
+        }
+
+        internal fun escapeHtml(text: String): String = buildString(text.length) {
+            for (ch in text) when (ch) {
+                '&' -> append("&amp;")
+                '<' -> append("&lt;")
+                '>' -> append("&gt;")
+                '"' -> append("&quot;")
+                '\'' -> append("&#39;")
+                else -> append(ch)
+            }
+        }
+
+        internal fun sameOriginHost(origin: String, host: String): Boolean = runCatching {
+            val uri = java.net.URI(origin)
+            val originHost = uri.host ?: return false
+            val originPort = if (uri.port != -1) uri.port else if (uri.scheme == "https") 443 else 80
+            val parts = host.split(':')
+            val reqHost = parts[0]
+            val reqPort = parts.getOrNull(1)?.toIntOrNull() ?: 80
+            originHost.equals(reqHost, ignoreCase = true) && originPort == reqPort
+        }.getOrDefault(false)
 
         @Volatile
         internal var applyThemePlugin: ((String) -> Boolean)? = null
 
         @Volatile
         private var running: PhoneServer? = null
+
+        @Synchronized
+        fun stopServer() {
+            running?.let { runCatching { it.stop() } }
+            running = null
+        }
 
         /**
          * Listens for as long as Aerial runs, from Home's start (MainActivity.startWork), so a

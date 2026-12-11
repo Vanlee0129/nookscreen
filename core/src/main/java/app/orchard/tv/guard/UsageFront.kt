@@ -1,5 +1,8 @@
 package app.orchard.tv.guard
 
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
+
 /**
  * What usage stats say is in front: the activity that last moved to the front, and whether it has
  * moved to the back since with nothing brought up after it. LeTV X4-50 (eUI, Android 6.0) shows no
@@ -10,6 +13,10 @@ package app.orchard.tv.guard
 internal object UsageFront {
     const val MOVE_TO_FOREGROUND = 1 // UsageEvents.Event.MOVE_TO_FOREGROUND / ACTIVITY_RESUMED
     const val MOVE_TO_BACKGROUND = 2 // UsageEvents.Event.MOVE_TO_BACKGROUND / ACTIVITY_PAUSED
+    const val FUTURE_SLACK_MS = 60_000L
+
+    fun queryEvents(usm: UsageStatsManager, fromMs: Long, toMs: Long): UsageEvents? =
+        usm.queryEvents(fromMs, toMs + FUTURE_SLACK_MS)
 
     data class Front(val pkg: String, val cls: String, val at: Long, val closed: Boolean)
 

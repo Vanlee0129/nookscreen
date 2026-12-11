@@ -24,3 +24,9 @@ inline fun SharedPreferences.edit(commit: Boolean = false, action: SharedPrefere
     e.action()
     if (commit) e.commit() else e.apply()
 }
+
+object DesktopScenes {
+    const val ORIGINAL = "original"
+    fun activeId(context: android.content.Context): String = ORIGINAL
+    fun key(scene: String, field: String): String = field
+}

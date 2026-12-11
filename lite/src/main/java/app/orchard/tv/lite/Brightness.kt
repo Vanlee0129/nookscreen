@@ -32,6 +32,8 @@ object Brightness {
     fun level(context: Context): Float? {
         // Hisense laser: the light source's own level, which screen_brightness does not touch.
         HisenseLaserPanel.level(context)?.let { return it }
+        // Hisense VIDAA on the MStar middleware: the panel's own 0..30 backlight (VidaaBacklight).
+        VidaaBacklight.level(context)?.let { return it }
         val r = context.contentResolver
         if (installed(context, "com.tcl.settings")) TclPicture.backlight(context)?.let { return it / 100f }
         return when {
@@ -59,6 +61,11 @@ object Brightness {
             val next = HisenseLaserPanel.step(current, direction)
             HisenseLaserPanel.setLevel(context, next)
             return next
+        }
+        // Hisense VIDAA backlight: one of the panel's own 31 notches a step.
+        VidaaBacklight.level(context)?.let { current ->
+            val next = VidaaBacklight.step(current, direction)
+            return if (VidaaBacklight.setLevel(context, next)) next else current
         }
         val current = level(context) ?: return null
         val percent = Math.round(current * 100)

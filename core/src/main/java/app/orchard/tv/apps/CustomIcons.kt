@@ -3,6 +3,7 @@ package app.orchard.tv.apps
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.Build
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
@@ -71,6 +72,15 @@ object CustomIcons {
             val bmp = Images.decodeCover(tmp, W, H) ?: return false
             val target = fileFor(pkg, theme)
             target.parentFile?.mkdirs()
+            writeBitmap(target, bmp)
+            true
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    private fun writeBitmap(target: File, bmp: Bitmap) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1) {
             val atomic = android.util.AtomicFile(target)
             val output = atomic.startWrite()
             try {
@@ -82,14 +92,32 @@ object CustomIcons {
             } finally {
                 bmp.recycle()
             }
-            true
-        } finally {
-            tmp.delete()
+        } else {
+            val staged = File(target.parentFile, "${target.name}.tmp")
+            try {
+                staged.outputStream().use { out ->
+                    check(bmp.compress(Bitmap.CompressFormat.PNG, 100, out))
+                    out.flush()
+                    out.fd.sync()
+                }
+                check(staged.renameTo(target))
+            } catch (e: Exception) {
+                staged.delete()
+                throw e
+            } finally {
+                bmp.recycle()
+            }
         }
     }
 
     fun clear(pkg: String, theme: String? = null) {
-        android.util.AtomicFile(fileFor(pkg, theme)).delete()
+        val target = fileFor(pkg, theme)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1) {
+            android.util.AtomicFile(target).delete()
+        } else {
+            target.delete()
+            File("${target.path}.bak").delete()
+        }
     }
 
     fun copyTheme(from: String, to: String) {

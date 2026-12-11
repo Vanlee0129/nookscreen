@@ -51,6 +51,14 @@ object DiagLog {
     fun softLayer(context: Context): Boolean = prefs(context).getBoolean("soft_layer", false)
 
     /**
+     * Whether pictures drawn on Home (tiles, the plate, screensaver photos, the wallpaper) may be
+     * kept in graphics memory as HARDWARE bitmaps (Android 8+, since 2.27); hw_bitmaps false over
+     * ADB keeps them in the app's memory as before, for a TV where 2.27 brought a garbled screen
+     * and restarts (Hisense VIDAA T963D4, Amlogic T5M, Android 11, issue #1958). Read when Home starts.
+     */
+    fun hardwareBitmaps(context: Context): Boolean = prefs(context).getBoolean("hw_bitmaps", true)
+
+    /**
      * An experiment for issue #654 (Redmi X50, MiTV-NSOP0, Novatek): the apps fading into the
      * screensaver each in a buffer of their own rather than with their alpha laid on every drawing.
      * Their frame and shadow are cut to the tile while they fade.

@@ -14,6 +14,8 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.edit
 import app.orchard.tv.ui.components.UhdCanvas
+import app.orchard.tv.ui.components.allowHardwareBitmaps
+import app.orchard.tv.ui.components.frozenDisplay
 import app.orchard.tv.BuildConfig
 import app.orchard.tv.guard.GuardSetup
 import app.orchard.tv.settings.AerialSettings
@@ -437,7 +439,7 @@ object Wallpapers {
             mmr.setDataSource(film.file.path)
             val frame = mmr.getFrameAtTime(0) ?: return null.also { DiagLog.i("video poster: no frame of ${film.id}") }
             keepPoster(film, frame)
-            Images.cover(frame, w, h)
+            Images.cover(frame, w, h).also { if (it !== frame) frame.recycle() }
         } catch (e: Exception) {
             DiagLog.i("video poster: ${film.id} not read (${e.javaClass.simpleName})")
             null
@@ -487,7 +489,17 @@ object Wallpapers {
             }
             backdrop = bmp?.asImageBitmap()
             frosted = frost?.asImageBitmap()
-            if (key != null && bmp != null && frost != null) saveBaked(key, bmp, frost)
+            if (key != null && bmp != null && frost != null) {
+                saveBaked(key, bmp, frost)
+                if (backdrop?.asAndroidBitmap() === bmp) {
+                    val hw = withContext(Dispatchers.Default) { bmp.frozenDisplay(recycleOriginal = false) }
+                    if (backdrop?.asAndroidBitmap() === bmp && hw !== bmp) {
+                        backdrop = hw.asImageBitmap()
+                    } else if (hw !== bmp) {
+                        hw.recycle()
+                    }
+                }
+            }
         }
     }
 
@@ -524,9 +536,12 @@ object Wallpapers {
         if (selectedId == AUTO) return
         runCatching {
             val key = File(bakedDir, "key").takeIf { it.exists() }?.readText() ?: return
-            val home = BitmapFactory.decodeFile(File(bakedDir, "home.jpg").path) ?: return
+            val opts = if (allowHardwareBitmaps && Build.VERSION.SDK_INT >= 26) {
+                BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.HARDWARE; inMutable = false }
+            } else null
+            val home = BitmapFactory.decodeFile(File(bakedDir, "home.jpg").path, opts) ?: return
             val frost = BitmapFactory.decodeFile(File(bakedDir, "frost.png").path) ?: return
-            if (home.width != screenW || home.height != screenH) return
+            if (home.width != screenW || home.height != screenH) { home.recycle(); frost.recycle(); return }
             backdrop = home.asImageBitmap()
             frosted = frost.asImageBitmap()
             bakedKey = key
@@ -792,7 +807,13 @@ object Wallpapers {
         filmFrost = withContext(Dispatchers.Default) {
             val src = start.asAndroidBitmap()
             val quarter = Bitmap.createScaledBitmap(src, src.width / 4, src.height / 4, true)
-            Images.frost(Bitmap.createScaledBitmap(quarter, 16, 9, true))
+            val tiny = Bitmap.createScaledBitmap(quarter, 16, 9, true)
+            if (quarter !== src) quarter.recycle()
+            try {
+                Images.frost(tiny)
+            } finally {
+                if (tiny !== src) tiny.recycle()
+            }
         }.asImageBitmap()
     }
 
@@ -963,14 +984,34 @@ object Wallpapers {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 10_000
         c.readTimeout = 20_000
-        return c.inputStream.use { it.readBytes() }.also { c.disconnect() }
+        return try {
+            c.inputStream.use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(16 * 1024)
+                var total = 0
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    total += n
+                    if (total > MAX_DAILY_BYTES) error("wallpaper response too large")
+                    out.write(buf, 0, n)
+                }
+                out.toByteArray()
+            }
+        } finally {
+            c.disconnect()
+        }
     }
+
+    private const val MAX_DAILY_BYTES = 16 * 1024 * 1024
+    private const val MIN_PHOTO_FREE_BYTES = 256L * 1024 * 1024
 
     // ---- uploads ----
 
     /** Stores an uploaded picture, downscaled to at most 2560 px wide, and returns its id. */
     suspend fun addPhoto(input: InputStream): String? = io.withLock {
         val id = withContext(Dispatchers.IO) {
+            if (photoDir.usableSpace < MIN_PHOTO_FREE_BYTES) return@withContext null
             val tmp = File.createTempFile("upload", ".bin", app.cacheDir)
             try {
                 tmp.outputStream().use { input.copyTo(it) }
